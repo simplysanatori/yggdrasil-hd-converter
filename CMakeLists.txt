@@ -1,0 +1,45 @@
+cmake_minimum_required(VERSION 3.16)
+project(yggdrasil-hd-converter VERSION 0.1.0 LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE Release)
+endif()
+find_package(Threads REQUIRED)
+
+set(gen ${CMAKE_CURRENT_BINARY_DIR}/recipes_data.cpp)
+add_custom_command(OUTPUT ${gen}
+  COMMAND ${CMAKE_COMMAND} -DIN=${CMAKE_CURRENT_SOURCE_DIR}/recipes/recipes.tsv -DOUT=${gen} -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed.cmake
+  DEPENDS recipes/recipes.tsv cmake/embed.cmake)
+
+add_library(maker STATIC src/ds.cpp src/engine.cpp src/pc.cpp src/png.cpp src/recipes.cpp ${gen} third_party/miniz/miniz.c)
+target_include_directories(maker PUBLIC src)
+target_include_directories(maker SYSTEM PUBLIC third_party/miniz third_party/bcdec)
+target_link_libraries(maker PUBLIC Threads::Threads)
+add_executable(yggdrasil-hd-converter src/main.cpp)
+target_link_libraries(yggdrasil-hd-converter PRIVATE maker)
+
+foreach(t maker yggdrasil-hd-converter)
+  if(MSVC)
+    target_compile_options(${t} PRIVATE /W4 /utf-8 /D_CRT_SECURE_NO_WARNINGS)
+  else()
+    # -ffp-contract=off: the same picture on every machine. The prefix map keeps build paths out of the program.
+    target_compile_options(${t} PRIVATE -Wall -Wextra -ffp-contract=off -ffile-prefix-map=${CMAKE_CURRENT_SOURCE_DIR}=. -ffile-prefix-map=${CMAKE_CURRENT_BINARY_DIR}=.)
+  endif()
+endforeach()
+if(MINGW)
+  target_compile_definitions(yggdrasil-hd-converter PRIVATE __USE_MINGW_ANSI_STDIO=1)
+  target_link_options(yggdrasil-hd-converter PRIVATE -static)
+endif()
+if(WIN32)
+  target_link_libraries(maker PUBLIC advapi32 shell32)
+endif()
+
+include(CTest)
+if(BUILD_TESTING)
+  add_executable(selftest tests/selftest.cpp)
+  target_link_libraries(selftest PRIVATE maker)
+  add_test(NAME selftest COMMAND selftest)
+endif()
