@@ -17,8 +17,12 @@ Windows x64 from Linux, with mingw-w64 installed:
 
 `--help` lists the rest. Exit code 0: everything was made, 2: some pictures were skipped, 1: nothing was made.
 
+    yggdrasil-dub --3ds "<game>.3ds" --out "<empty folder>" --voices en
+
 # Recipes
 
 `recipes/recipes.tsv` is built into the program. One line per picture: names, sizes, the 3DS picture's hash and a few numbers. `tools/export_recipes.py` makes it and needs Python with numpy, scipy, opencv and Pillow. `tools/engine.py` is the Python version of `src/engine.cpp`; change both together.
 
-Before sharing, `tools/check_no_art.py build/yggdrasil-hd-converter` checks that the repo and the program hold no pictures.
+`recipes/lines.tsv` is the same for `yggdrasil-dub`: which voice clip goes where in which film, and no sound. `tools/export_lines.py` makes it.
+
+Before sharing, `tools/check_no_art.py build/yggdrasil-hd-converter build/yggdrasil-dub` checks that the repo and the programs hold no pictures or sound.

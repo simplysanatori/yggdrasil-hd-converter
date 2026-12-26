@@ -18,6 +18,7 @@ public:
     explicit DsGame(const std::filesystem::path& file);
     bool has(const std::string& name) const { return files_.count(name) != 0; }
     Bytes read(const std::string& name);                    // unpacked
+    Bytes readRaw(const std::string& name);                 // as stored
 private:
     void walk(const Bytes& dirs, const Bytes& files, uint32_t dir, const std::string& prefix, uint64_t data, int depth);
     std::unique_ptr<BigFile> f_;

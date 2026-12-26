@@ -51,11 +51,13 @@ void DsGame::walk(const Bytes& dirs, const Bytes& files, uint32_t dir, const std
     }
 }
 
-Bytes DsGame::read(const std::string& name) {
+Bytes DsGame::read(const std::string& name) { return unpackBlz(readRaw(name)); }
+
+Bytes DsGame::readRaw(const std::string& name) {
     auto it = files_.find(name);
     if (it == files_.end()) throw Error("the 3DS game doesn't have this file");
     if (it->second.second > (256ull << 20)) throw Error("the file is damaged or cut short");
-    return unpackBlz(f_->read(it->second.first, it->second.second));
+    return f_->read(it->second.first, it->second.second);
 }
 
 // Backwards LZ: the packed part sits at the end and is read from the end.

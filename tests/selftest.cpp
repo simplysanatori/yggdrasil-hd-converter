@@ -1,8 +1,11 @@
 // Checks with made-up data only; no game files needed.
 #include "ds.h"
 #include "engine.h"
+#include "film.h"
 #include "png.h"
 #include "recipes.h"
+#include "voices.h"
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 
@@ -31,6 +34,15 @@ int main() {
     // recipes
     CHECK(!parseRecipes(builtInRecipes()).empty());
     try { parseRecipes("nonsense\n"); CHECK(false); } catch (const Error&) {}
+    // voices
+    { auto films = parseLines(builtInLines()); CHECK(films.size() == 6); for (auto& f : films) for (auto& l : f.lines) for (auto& x : l.second) CHECK(x.at >= 0 && x.samples > 0); }
+    try { parseLines("line\ten\t002\tx\n"); CHECK(false); } catch (const Error&) {}
+    try { decodeClip(Bytes(500, 7), 0); CHECK(false); } catch (const Error&) {}
+    try { Film f(Bytes(5000, 1)); CHECK(false); } catch (const Error&) {}
+    { Sound s; s.channels = 1; s.rate = 44100; for (int i = 0; i < 44100; i++) s.s.push_back(float(std::sin(i * 6.283185307 * 1000 / 44100) * .5));
+      Sound o = toStereo48k(s); CHECK(o.frames() == 48000); double worst = 0; for (int i = 100; i < 47900; i++) worst = std::max(worst, std::abs(o.s[size_t(i) * 2 + 1] - std::sin(i * 6.283185307 * 1000 / 48000) * .5)); CHECK(worst < .001);
+      std::vector<int16_t> film(48000 * 2 * 2, 1000); Line a; a.at = 1.04; Line late; late.at = 9; auto r = mixVoices(film, {a, late}, {&o, &o}, 0);
+      CHECK(r.lines == 1 && r.cut == 1); CHECK(film[100] == 999 || film[100] == 1000); CHECK(std::abs(film[(48000 + 12) * 2] - (.5 * 32767 + 550)) < 60); }
     CHECK(encodePng(Image8(5, 3)).size() > 40);
     std::printf(failed ? "%d failed\n" : "all good\n", failed);
     return failed != 0;

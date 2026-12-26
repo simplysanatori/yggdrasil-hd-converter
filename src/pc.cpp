@@ -128,9 +128,16 @@ void PcGame::index(BigFile& f, const std::unordered_set<std::string>& wanted) {
 
 Bytes PcGame::read(const std::string& file) {
     auto it = files_.find(file);
-    if (it == files_.end()) throw Error("the PC game doesn't have this picture");
+    if (it == files_.end()) throw Error("the PC game doesn't have this file");
     const Entry& e = it->second;
-    if (e.method != 1 || e.size > (256u << 20)) throw Error("the PC picture is stored in an unknown way");
+    if (e.method > 1 || e.size > (256u << 20)) throw Error("the PC file is stored in an unknown way");
+    if (!e.method) {                                    // as it is, after a 53 byte copy of its entry
+        Bytes d = e.pak->read(e.off + 53, e.size);      // some are hidden with the key, others only turned over
+        size_t n = std::min<size_t>(d.size(), 4096), keyed = 0, turned = 0;
+        for (size_t i = 0; i < n; i++) { keyed += d[i] == uint8_t(~kKey[i % 8]); turned += d[i] == 0xff; }
+        for (size_t i = 0; i < d.size(); i++) d[i] ^= keyed >= turned ? uint8_t(~kKey[i % 8]) : uint8_t(0xff);
+        return d;
+    }
     Bytes out(static_cast<size_t>(e.size));
     size_t at = 0;
     for (auto& b : e.blocks) {

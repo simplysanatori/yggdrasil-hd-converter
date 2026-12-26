@@ -13,10 +13,10 @@ public:
     // wanted: file names inside the paks, without extension. Only the game's own paks are read, never mods.
     PcGame(const std::filesystem::path& paks, const std::unordered_set<std::string>& wanted);
     Image8 texture(const std::string& name);
+    Bytes read(const std::string& file);                                // file: with extension
 private:
     struct Entry { BigFile* pak; uint64_t off, packed, size; uint32_t method; std::vector<std::pair<uint64_t, uint64_t>> blocks; };
     void index(BigFile& f, const std::unordered_set<std::string>& wanted);
-    Bytes read(const std::string& file);
     std::vector<std::unique_ptr<BigFile>> paks_;
     std::unordered_map<std::string, Entry> files_;
 };

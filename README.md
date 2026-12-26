@@ -50,6 +50,24 @@ If it can't find the Steam game, add `--pc` and the game's folder in quotes.
 2. Copy everything inside the new `0004000000199200` folder into it.
 3. Turn on **Use custom textures** in the graphics settings.
 
+## Yggdrasil Dub
+
+The 3DS films have subtitles but no voices. This second program in the download takes the voices from your PC game and puts them in the 3DS films at the right moments. The picture stays the same.
+
+1. Open a terminal in the folder, the same way as for the textures.
+2. Run this with your own file name:
+
+```
+.\yggdrasil-dub.exe --3ds "Dragon Quest XI.3ds" --out dub
+```
+
+On Linux it's `./yggdrasil-dub` with the same options. For Japanese voices, add `--voices jp`.
+
+3. In Azahar, right-click Dragon Quest XI and pick **Open** > **Mods Location**.
+4. Copy the `romfs` folder from `dub` into it. If you have the English translation there, let the folders merge.
+
+Only the films with speech change. Scenes the game draws itself stay silent.
+
 ## Troubleshooting
 
 - **"That is a CIA file"**: use the `.3ds` file of the game.
@@ -68,6 +86,7 @@ If it can't find the Steam game, add `--pc` and the game's folder in quotes.
 
 - [World Tree Translation](https://github.com/World-Tree-Translation) for the English translation
 - [miniz](https://github.com/richgel999/miniz), [bcdec](https://github.com/iOrange/bcdec) and [CityHash](https://github.com/google/cityhash)
+- [vgmstream](https://github.com/vgmstream/vgmstream), for the clHCA sound decoder
 
 ## Licence
 
