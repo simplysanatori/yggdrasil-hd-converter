@@ -21,8 +21,12 @@ Windows x64 from Linux, with mingw-w64 installed:
 
 # Recipes
 
-`recipes/recipes.tsv` is built into the program. One line per picture: names, sizes, the 3DS picture's hash and a few numbers. `tools/export_recipes.py` makes it and needs Python with numpy, scipy, opencv and Pillow. `tools/engine.py` is the Python version of `src/engine.cpp`; change both together.
+`recipes/recipes.tsv` is built into the Converter. One line per picture: names, sizes, the 3DS picture's hash and a few numbers for where the PC drawing goes.
 
-`recipes/lines.tsv` is the same for `yggdrasil-dub`: which voice clip goes where in which film, and no sound. `tools/export_lines.py` makes it.
+`recipes/lines.tsv` is built into Yggdrasil Dub. It says which voice clip goes where in which film.
 
-Before sharing, `tools/check_no_art.py build/yggdrasil-hd-converter build/yggdrasil-dub` checks that the repo and the programs hold no pictures or sound.
+# Before sharing
+
+    build/check_repo . build/yggdrasil-hd-converter build/yggdrasil-dub
+
+It checks that the source and the programs hold no pictures or sound from the games.

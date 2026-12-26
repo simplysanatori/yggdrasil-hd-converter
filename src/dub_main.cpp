@@ -1,20 +1,12 @@
-#include "ds.h"
+#include "app.h"
 #include "film.h"
-#include "pc.h"
 #include "voices.h"
 #include "miniz.h"
 #include <algorithm>
 #include <atomic>
-#include <cctype>
 #include <cstdio>
+#include <map>
 #include <thread>
-#ifdef _WIN32
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-#include <shellapi.h>
-#endif
 
 namespace fs = std::filesystem;
 
@@ -30,36 +22,48 @@ static const char* kUsage =
     "  --threads N      how many films to make at once, 2 when left out\n"
     "  --only NUMBER    only this film, such as 002\n";
 
-static bool inside(fs::path p, const fs::path& folder) {
-    std::error_code e;
-    for (;; p = p.parent_path()) {
-        if (fs::exists(p, e) && fs::equivalent(p, folder, e)) return true;
-        if (p == p.parent_path()) return false;
+// Reads one film, mixes the voices into its sound and returns the finished file.
+static Bytes makeFilm(const FilmPlan& plan, const std::string& language, DsGame& dsGame, PcGame& pcGame, MixReport& report) {
+    Bytes raw = dsGame.readRaw(plan.file);
+    const uint32_t crc = uint32_t(mz_crc32(MZ_CRC32_INIT, raw.data(), raw.size()));
+    if (raw.size() != plan.size || crc != plan.crc) throw Error("the film is not the one from the Japanese 3DS game");
+    Film film(std::move(raw));
+
+    const std::vector<Line>& lines = plan.lines.at(language);
+    std::map<std::string, Bytes> banks;
+    std::map<std::pair<std::string, int>, Sound> clips;
+    std::vector<const Sound*> spoken;
+    for (const Line& l : lines) {
+        const auto key = std::make_pair(l.bank, l.clip);
+        if (!clips.count(key)) {
+            if (!banks.count(l.bank)) banks[l.bank] = pcGame.read(l.bank + ".uexp");
+            const Sound s = decodeClip(banks[l.bank], l.clip);
+            if (s.frames() != l.samples) throw Error("the PC game's voices are not the expected ones");
+            clips[key] = toStereo48k(s);
+        }
+        spoken.push_back(&clips[key]);
     }
-}
-static fs::path real(const fs::path& p) { std::error_code e; fs::path q = fs::weakly_canonical(fs::absolute(p), e); return e ? fs::absolute(p) : q; }
 
-static void save(const fs::path& p, const Bytes& d) {
-    std::ofstream f(p, std::ios::binary);
-    f.write(reinterpret_cast<const char*>(d.data()), std::streamsize(d.size()));
-    f.close();
-    if (!f) throw Error("The file " + p.u8string() + " can't be written. Is the disk full?");
+    std::vector<int16_t> sound = film.sound();
+    report = mixVoices(sound, lines, spoken, language == "en" ? 0 : plan.level);
+    film.setSound(sound);
+    return film.file();
 }
 
-static int run(const std::vector<std::string>& args) {
+static int run(const Args& args) {
     std::string ds, out, pc, only, language = "en";
     bool overwrite = false;
     int threads = 2;
     for (size_t i = 0; i < args.size(); i++) {
         const std::string& a = args[i];
-        auto value = [&]() -> std::string { if (i + 1 >= args.size() || args[i + 1].empty()) throw Error(a + " needs a value."); return args[++i]; };
+        auto value = [&] { return optionValue(args, i); };
         if (a == "--3ds") ds = value();
         else if (a == "--out") out = value();
         else if (a == "--pc") pc = value();
         else if (a == "--only") only = value();
         else if (a == "--voices") { language = value(); if (language != "en" && language != "jp") throw Error("--voices needs en or jp."); }
         else if (a == "--overwrite") overwrite = true;
-        else if (a == "--threads") { try { threads = std::stoi(value()); } catch (const std::logic_error&) { threads = 0; } if (threads < 1 || threads > 16) throw Error("--threads needs a number from 1 to 16."); }
+        else if (a == "--threads") threads = optionNumber(args, i, 16);
         else if (a == "--help" || a == "-h") { std::fputs(kUsage, stdout); return 0; }
         else throw Error("Unknown option " + a + ". Use --help to see the options.");
     }
@@ -68,93 +72,38 @@ static int run(const std::vector<std::string>& args) {
     films.erase(std::remove_if(films.begin(), films.end(), [&](const FilmPlan& f) { return !f.lines.count(language) || (!only.empty() && f.id != only); }), films.end());
     if (films.empty()) throw Error("No film matches.");
 
-    fs::path pcFolder = pc.empty() ? findPcGame() : fs::u8path(pc);
-    if (pcFolder.empty()) throw Error("Dragon Quest XI S wasn't found in your Steam libraries. Give its folder with --pc.");
-    fs::path paks = pakFolder(pcFolder);
-    if (paks.empty()) throw Error("Dragon Quest XI S isn't in " + pcFolder.u8string() + ". Give the folder that has \"Game\" in it.");
-    std::error_code e;
-    if (!fs::is_regular_file(fs::u8path(ds), e)) throw Error("The 3DS game file " + ds + " doesn't exist.");
-    fs::path target = real(fs::u8path(out)), pcRoot = real(paks), dsFolder = real(fs::u8path(ds)).parent_path();
-    if (pcRoot.filename() == "Paks" && pcRoot.parent_path().filename() == "Content") pcRoot = pcRoot.parent_path().parent_path().parent_path();
-    if (inside(target, pcRoot) || inside(target, real(pcFolder))) throw Error("The output folder is inside the PC game. Pick another folder.");
-    if (target == dsFolder) throw Error("The output folder is the 3DS game's own folder. Pick another folder.");
-    if (fs::exists(target, e) && !fs::is_directory(target, e)) throw Error("The output is a file, not a folder.");
-    if (fs::is_directory(target, e) && !overwrite && fs::directory_iterator(target, e) != fs::directory_iterator()) throw Error("The output folder isn't empty. Pick another one or add --overwrite.");
-
-    std::printf("PC game:  %s\n3DS game: %s\n", pcFolder.u8string().c_str(), ds.c_str());
-    std::fflush(stdout);
-    auto opened = [](const char* what, auto&& make) {
-        try { return make(); }
-        catch (const Error& x) {
-            std::string m = x.what();
-            throw Error(std::islower(static_cast<unsigned char>(m[0])) ? std::string(what) + " can't be read: " + m + "." : m);
-        }
-    };
-    auto dsGame = opened("The 3DS game", [&] { return std::make_unique<DsGame>(fs::u8path(ds)); });
+    const Folders folders = checkFolders(ds, pc, out, overwrite);
+    auto dsGame = openDsGame(folders);
     std::unordered_set<std::string> wanted;
     for (auto& f : films) for (auto& l : f.lines[language]) wanted.insert(l.bank);
-    auto pcGame = opened("The PC game", [&] { return std::make_unique<PcGame>(paks, wanted); });
-    fs::path folder = target / "romfs" / "movie";
-    fs::create_directories(folder, e);
-    if (!fs::is_directory(folder, e)) throw Error("The output folder can't be made.");
+    auto pcGame = openPcGame(folders, wanted);
+    const fs::path movies = folders.out / "romfs" / "movie";
+    makeFolder(movies);
 
     std::atomic<size_t> next{0}, made{0};
     std::mutex lock;
-    std::vector<std::thread> pool;
-    for (int t = 0; t < threads; t++) pool.emplace_back([&] {
+    auto work = [&] {
         for (size_t i; (i = next++) < films.size();) {
-            const FilmPlan& f = films[i];
-            const std::string name = f.file.substr(f.file.rfind('/') + 1);
+            const std::string name = films[i].file.substr(films[i].file.rfind('/') + 1);
+            std::string error;
+            MixReport r;
             try {
-                Bytes raw = dsGame->readRaw(f.file);
-                if (raw.size() != f.size || uint32_t(mz_crc32(MZ_CRC32_INIT, raw.data(), raw.size())) != f.crc) throw Error("the film is not the one from the Japanese 3DS game");
-                Film film(std::move(raw));
-                const std::vector<Line>& lines = f.lines.at(language);
-                std::map<std::string, Bytes> banks;
-                std::map<std::pair<std::string, int>, Sound> clips;
-                std::vector<const Sound*> use;
-                for (auto& l : lines) {
-                    auto key = std::make_pair(l.bank, l.clip);
-                    if (!clips.count(key)) {
-                        if (!banks.count(l.bank)) banks[l.bank] = pcGame->read(l.bank + ".uexp");
-                        Sound s = decodeClip(banks[l.bank], l.clip);
-                        if (s.frames() != l.samples) throw Error("the PC game's voices are not the expected ones");
-                        clips[key] = toStereo48k(s);
-                    }
-                    use.push_back(&clips[key]);
-                }
-                std::vector<int16_t> sound = film.sound();
-                MixReport r = mixVoices(sound, lines, use, language == "en" ? 0 : f.level);
-                film.setSound(sound);
-                save(folder / name, film.file());
+                const Bytes film = makeFilm(films[i], language, *dsGame, *pcGame, r);
+                saveFile(movies / name, film.data(), film.size());
                 made++;
-                std::lock_guard<std::mutex> l(lock);
-                std::printf("%s: %d lines, voices %.1f dB, film %.1f dB%s\n", name.c_str(), r.lines, r.voice, r.film, r.cut ? ", some end with the film" : "");
-                std::fflush(stdout);
-            } catch (const std::exception& x) {
-                std::lock_guard<std::mutex> l(lock);
-                std::printf("Skipped %s: %s\n", name.c_str(), x.what());
-                std::fflush(stdout);
-            }
+            } catch (const std::exception& x) { error = x.what(); }
+            std::lock_guard<std::mutex> l(lock);
+            if (!error.empty()) std::printf("Skipped %s: %s\n", name.c_str(), error.c_str());
+            else std::printf("%s: %d lines, voices %.1f dB, film %.1f dB%s\n", name.c_str(), r.lines, r.voice, r.film, r.cut ? ", some end with the film" : "");
+            std::fflush(stdout);
         }
-    });
+    };
+    std::vector<std::thread> pool;
+    for (int t = 0; t < threads; t++) pool.emplace_back(work);
     for (auto& t : pool) t.join();
     if (!made) throw Error("No film could be made. Is this the Japanese 3DS game, and the PC game from Steam?");
-    std::printf("%zu of %zu films made. They are in %s\n", made.load(), films.size(), target.u8string().c_str());
+    std::printf("%zu of %zu films made. They are in %s\n", made.load(), films.size(), folders.out.u8string().c_str());
     return made == films.size() ? 0 : 2;
 }
 
-int main(int argc, char** argv) {
-    std::vector<std::string> args;
-#ifdef _WIN32
-    (void)argv;
-    SetConsoleOutputCP(CP_UTF8);
-    int n = 0;
-    if (wchar_t** w = CommandLineToArgvW(GetCommandLineW(), &n)) { for (int i = 1; i < n; i++) args.push_back(fs::path(w[i]).u8string()); LocalFree(w); }
-    (void)argc;
-#else
-    args.assign(argv + 1, argv + argc);
-#endif
-    try { return run(args); }
-    catch (const std::exception& e) { std::fprintf(stderr, "%s\n", e.what()); return 1; }
-}
+int main(int argc, char** argv) { return runApp(argc, argv, run); }

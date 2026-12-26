@@ -1,21 +1,12 @@
-#include "ds.h"
+#include "app.h"
 #include "engine.h"
-#include "pc.h"
 #include "png.h"
 #include "recipes.h"
 #include <algorithm>
 #include <atomic>
-#include <cctype>
 #include <cstdio>
 #include <map>
 #include <thread>
-#ifdef _WIN32
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-#include <shellapi.h>
-#endif
 
 namespace fs = std::filesystem;
 
@@ -31,39 +22,22 @@ static const char* kUsage =
     "  --only TEXT      only pictures whose hash or 3DS file name contains TEXT\n"
     "  --recipes FILE   use this recipe file instead of the built-in one\n";
 
-// by file identity, so links and upper or lower case don't matter
-static bool inside(fs::path p, const fs::path& folder) {
-    std::error_code e;
-    for (;; p = p.parent_path()) {
-        if (fs::exists(p, e) && fs::equivalent(p, folder, e)) return true;
-        if (p == p.parent_path()) return false;
-    }
-}
-static fs::path real(const fs::path& p) { std::error_code e; fs::path q = fs::weakly_canonical(fs::absolute(p), e); return e ? fs::absolute(p) : q; }
-
-static void save(const fs::path& p, const void* d, size_t n) {
-    std::ofstream f(p, std::ios::binary);
-    f.write(static_cast<const char*>(d), std::streamsize(n));
-    f.close();
-    if (!f) throw Error("The file " + p.u8string() + " can't be written. Is the disk full?");
-}
-
 struct DsPicture { std::string error; Image8 stored; int turn = 0; };
 
-static int run(const std::vector<std::string>& args) {
+static int run(const Args& args) {
     std::string ds, out, pc, only, recipeFile;
     bool overwrite = false;
     int threads = int(std::max(1u, std::thread::hardware_concurrency()));
     for (size_t i = 0; i < args.size(); i++) {
         const std::string& a = args[i];
-        auto value = [&]() -> std::string { if (i + 1 >= args.size() || args[i + 1].empty()) throw Error(a + " needs a value."); return args[++i]; };
+        auto value = [&] { return optionValue(args, i); };
         if (a == "--3ds") ds = value();
         else if (a == "--out") out = value();
         else if (a == "--pc") pc = value();
         else if (a == "--only") only = value();
         else if (a == "--recipes") recipeFile = value();
         else if (a == "--overwrite") overwrite = true;
-        else if (a == "--threads") { try { threads = std::stoi(value()); } catch (const std::logic_error&) { threads = 0; } if (threads < 1 || threads > 256) throw Error("--threads needs a number from 1 to 256."); }
+        else if (a == "--threads") threads = optionNumber(args, i, 256);
         else if (a == "--help" || a == "-h") { std::fputs(kUsage, stdout); return 0; }
         else throw Error("Unknown option " + a + ". Use --help to see the options.");
     }
@@ -83,41 +57,12 @@ static int run(const std::vector<std::string>& args) {
     if (!only.empty()) recipes.erase(std::remove_if(recipes.begin(), recipes.end(), [&](const Recipe& r) { return (hashText(r.hash) + " " + r.dsFile).find(only) == std::string::npos; }), recipes.end());
     if (recipes.empty()) throw Error("No picture matches.");
 
-    // the folders, before anything is written
-    fs::path pcFolder = pc.empty() ? findPcGame() : fs::u8path(pc);
-    if (pcFolder.empty()) throw Error("Dragon Quest XI S wasn't found in your Steam libraries. Give its folder with --pc.");
-    fs::path paks = pakFolder(pcFolder);
-    if (paks.empty()) throw Error("Dragon Quest XI S isn't in " + pcFolder.u8string() + ". Give the folder that has \"Game\" in it.");
-    std::error_code e;
-    if (!fs::is_regular_file(fs::u8path(ds), e)) throw Error("The 3DS game file " + ds + " doesn't exist.");
-    fs::path target = real(fs::u8path(out)), pcRoot = real(paks), dsFolder = real(fs::u8path(ds)).parent_path();
-    if (pcRoot.filename() == "Paks" && pcRoot.parent_path().filename() == "Content") pcRoot = pcRoot.parent_path().parent_path().parent_path();
-    if (inside(target, pcRoot) || inside(target, real(pcFolder))) throw Error("The output folder is inside the PC game. Pick another folder.");
-    if (target == dsFolder) throw Error("The output folder is the 3DS game's own folder. Pick another folder.");
-    if (fs::exists(target, e) && !fs::is_directory(target, e)) throw Error("The output is a file, not a folder.");
-    if (fs::is_directory(target, e) && !overwrite) {
-        fs::directory_iterator it(target, e);
-        if (e) throw Error("The output folder can't be read.");
-        if (it != fs::directory_iterator()) throw Error("The output folder isn't empty. Pick another one or add --overwrite.");
-    }
-
-    std::printf("PC game:  %s\n3DS game: %s\n", pcFolder.u8string().c_str(), ds.c_str());
-    std::fflush(stdout);
-    auto opened = [](const char* what, auto&& make) {
-        try { return make(); }
-        catch (const Error& x) {        // low-level messages start in lower case and don't say which game
-            std::string m = x.what();
-            throw Error(std::islower(static_cast<unsigned char>(m[0])) ? std::string(what) + " can't be read: " + m + "." : m);
-        }
-    };
-    auto dsOpen = opened("The 3DS game", [&] { return std::make_unique<DsGame>(fs::u8path(ds)); });
-    DsGame& dsGame = *dsOpen;
+    const Folders folders = checkFolders(ds, pc, out, overwrite);
+    auto dsGame = openDsGame(folders);
     std::unordered_set<std::string> wanted;
     for (auto& r : recipes) wanted.insert(r.pcAsset);
-    auto pcOpen = opened("The PC game", [&] { return std::make_unique<PcGame>(paks, wanted); });
-    PcGame& pcGame = *pcOpen;
-    fs::create_directories(target, e);
-    if (!fs::is_directory(target, e)) throw Error("The output folder can't be made.");
+    auto pcGame = openPcGame(folders, wanted);
+    makeFolder(folders.out);
 
     // one job per 3DS file, then one per picture
     std::map<std::string, std::vector<size_t>> byFile;
@@ -142,7 +87,7 @@ static int run(const std::vector<std::string>& args) {
         std::string error;
         Bytes d;
         std::vector<DsTexture> found;
-        try { d = dsGame.read(files[i]->first); found = findTextures(d); } catch (const Error& x) { error = x.what(); }
+        try { d = dsGame->read(files[i]->first); found = findTextures(d); } catch (const Error& x) { error = x.what(); }
         for (size_t k : files[i]->second) {
             const Recipe& r = recipes[k];
             if (!error.empty()) { pics[k].error = error; continue; }
@@ -159,13 +104,13 @@ static int run(const std::vector<std::string>& args) {
         std::string error = pics[i].error;
         Bytes png;
         if (error.empty()) try {
-            Image8 p = pcGame.texture(r.pcAsset);
+            Image8 p = pcGame->texture(r.pcAsset);
             if (p.w != r.pcW || p.h != r.pcH) throw Error("the PC picture is not the expected one");
             png = encodePng(asStored(makePicture(r, p, upright(pics[i].stored, pics[i].turn)), pics[i].turn));
         } catch (const Error& x) { error = x.what(); }
         char name[96];
         std::snprintf(name, sizeof name, "tex1_%dx%d_%016llX_%d_mip0.png", r.w, r.h, static_cast<unsigned long long>(r.hash), r.format);
-        if (error.empty()) { save(target / name, png.data(), png.size()); made++; }
+        if (error.empty()) { saveFile(folders.out / name, png.data(), png.size()); made++; }
         std::lock_guard<std::mutex> l(lock);
         if (!error.empty()) skipped[r.dsFile + " " + r.dsTexture + " (" + name + ")"] = error;
         size_t n = ++done;
@@ -178,22 +123,9 @@ static int run(const std::vector<std::string>& args) {
         "{\n    \"author\": \"simplysanatori\",\n    \"version\": \"1.0\",\n"
         "    \"description\": \"Yggdrasil HD Converter: Dragon Quest XI (3DS) HD pictures made from your own copy of Dragon Quest XI S (PC, Steam).\",\n"
         "    \"options\": {\n        \"skip_mipmap\": false,\n        \"flip_png_files\": true,\n        \"use_new_hash\": true\n    }\n}\n";
-    save(target / "pack.json", info, std::char_traits<char>::length(info));
-    std::printf("%zu made, %zu skipped. The pack is in %s\n", made.load(), skipped.size(), target.u8string().c_str());
+    saveFile(folders.out / "pack.json", info, std::char_traits<char>::length(info));
+    std::printf("%zu made, %zu skipped. The pack is in %s\n", made.load(), skipped.size(), folders.out.u8string().c_str());
     return skipped.empty() ? 0 : 2;
 }
 
-int main(int argc, char** argv) {
-    std::vector<std::string> args;
-#ifdef _WIN32
-    (void)argv;
-    SetConsoleOutputCP(CP_UTF8);
-    int n = 0;
-    if (wchar_t** w = CommandLineToArgvW(GetCommandLineW(), &n)) { for (int i = 1; i < n; i++) args.push_back(fs::path(w[i]).u8string()); LocalFree(w); }
-    (void)argc;
-#else
-    args.assign(argv + 1, argv + argc);
-#endif
-    try { return run(args); }
-    catch (const std::exception& e) { std::fprintf(stderr, "%s\n", e.what()); return 1; }
-}
+int main(int argc, char** argv) { return runApp(argc, argv, run); }

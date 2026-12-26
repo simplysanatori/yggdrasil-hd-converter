@@ -1,4 +1,4 @@
-// Puts a PC drawing on its 3DS picture. tools/engine.py is the same thing in Python.
+// Puts a PC drawing on its 3DS picture.
 #pragma once
 #include "image.h"
 
