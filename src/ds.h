@@ -19,6 +19,7 @@ public:
     bool has(const std::string& name) const { return files_.count(name) != 0; }
     Bytes read(const std::string& name);                    // unpacked
     Bytes readRaw(const std::string& name);                 // as stored
+    uint64_t where(const std::string& name) const { return files_.at(name).first; }     // its place in the game file
 private:
     void walk(const Bytes& dirs, const Bytes& files, uint32_t dir, const std::string& prefix, uint64_t data, int depth);
     std::unique_ptr<BigFile> f_;

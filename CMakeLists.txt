@@ -7,6 +7,10 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE Release)
 endif()
+if(EMSCRIPTEN)
+  add_compile_options(-fwasm-exceptions -msimd128)
+  add_link_options(-fwasm-exceptions)
+endif()
 find_package(Threads REQUIRED)
 
 set(gen ${CMAKE_CURRENT_BINARY_DIR}/recipes_data.cpp)
@@ -47,6 +51,16 @@ if(MINGW)
 endif()
 if(WIN32)
   target_link_libraries(maker PUBLIC advapi32 shell32)
+endif()
+
+if(EMSCRIPTEN)
+  add_executable(page web/web.cpp web/patch.cpp src/main.cpp src/dub_main.cpp)
+  target_link_libraries(page PRIVATE voices)
+  target_link_options(page PRIVATE -lworkerfs.js -sMODULARIZE -sEXPORT_NAME=Maker -sENVIRONMENT=worker -sSINGLE_FILE -sSINGLE_FILE_BINARY_ENCODE=0
+    -sALLOW_MEMORY_GROWTH -sMAXIMUM_MEMORY=2GB -sSTACK_SIZE=2MB -sINVOKE_RUN=0 -sEXPORTED_RUNTIME_METHODS=callMain,FS,WORKERFS)
+  add_custom_command(TARGET page POST_BUILD COMMAND ${CMAKE_COMMAND} -DDIR=${CMAKE_CURRENT_SOURCE_DIR}/web -DMAKER=$<TARGET_FILE:page>
+    -DVERSION=${PROJECT_VERSION} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/yggdrasil.html -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/page.cmake)
+  return()
 endif()
 
 include(CTest)

@@ -20,6 +20,14 @@ std::unique_ptr<PcGame> openPcGame(const Folders& f, const std::unordered_set<st
 void makeFolder(const std::filesystem::path& p);
 void saveFile(const std::filesystem::path& p, const void* data, size_t size);
 
+// For the web page: how many files are coming, and a finished film for the patch.
+void expectFiles(size_t count);
+void filmMade(DsGame& game, const std::string& name, const Bytes& film);
+
+// The two programs.
+int makeTextures(const Args& args);
+int makeFilms(const Args& args);
+
 // Runs work on this many threads, in place for one.
 void runOn(int threads, const std::function<void()>& work);
 

@@ -91,7 +91,7 @@ static double busiest(const std::string& d) {
 int main(int argc, char** argv) {
     if (argc < 2) { std::fprintf(stderr, "check_repo SOURCE_FOLDER [PROGRAM ...]\n"); return 1; }
     const fs::path root = argv[1];
-    const std::regex kinds(R"((.*\.(cpp|c|h|md|txt|cmake|tsv)|LICENSE|\.gitignore))");
+    const std::regex kinds(R"((.*\.(cpp|c|h|md|txt|cmake|tsv|html|js)|LICENSE|\.gitignore))");
     size_t files = 0, bytes = 0;
     for (auto it = fs::recursive_directory_iterator(root); it != fs::recursive_directory_iterator(); ++it) {
         const std::string name = it->path().filename().u8string();

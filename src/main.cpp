@@ -24,8 +24,9 @@ static const char* kUsage =
 
 struct DsPicture { std::string error; Image8 stored; int turn = 0; };
 
-static int run(const Args& args) {
+int makeTextures(const Args& args) {
     std::string ds, out, pc, only, recipeFile;
+    int part = 1, parts = 1;
     bool overwrite = false;
     int threads = int(std::max(1u, std::thread::hardware_concurrency()));
     for (size_t i = 0; i < args.size(); i++) {
@@ -36,6 +37,8 @@ static int run(const Args& args) {
         else if (a == "--pc") pc = value();
         else if (a == "--only") only = value();
         else if (a == "--recipes") recipeFile = value();
+        else if (a == "--part") part = optionNumber(args, i, 64);       // the web page shares the work between workers
+        else if (a == "--parts") parts = optionNumber(args, i, 64);
         else if (a == "--overwrite") overwrite = true;
         else if (a == "--threads") threads = optionNumber(args, i, 256);
         else if (a == "--help" || a == "-h") { std::fputs(kUsage, stdout); return 0; }
@@ -55,7 +58,13 @@ static int run(const Args& args) {
     char hex[17];
     auto hashText = [&hex](uint64_t h) { std::snprintf(hex, sizeof hex, "%016llX", static_cast<unsigned long long>(h)); return std::string(hex); };
     if (!only.empty()) recipes.erase(std::remove_if(recipes.begin(), recipes.end(), [&](const Recipe& r) { return (hashText(r.hash) + " " + r.dsFile).find(only) == std::string::npos; }), recipes.end());
+    if (parts > 1) {
+        std::vector<Recipe> mine;
+        for (size_t i = size_t(part - 1); i < recipes.size(); i += size_t(parts)) mine.push_back(recipes[i]);
+        recipes = std::move(mine);
+    }
     if (recipes.empty()) throw Error("No picture matches.");
+    expectFiles(recipes.size());
 
     const Folders folders = checkFolders(ds, pc, out, overwrite);
     auto dsGame = openDsGame(folders);
@@ -126,4 +135,6 @@ static int run(const Args& args) {
     return skipped.empty() ? 0 : 2;
 }
 
-int main(int argc, char** argv) { return runApp(argc, argv, run); }
+#ifndef __EMSCRIPTEN__
+int main(int argc, char** argv) { return runApp(argc, argv, makeTextures); }
+#endif

@@ -50,7 +50,7 @@ static Bytes makeFilm(const FilmPlan& plan, const std::string& language, DsGame&
     return film.file();
 }
 
-static int run(const Args& args) {
+int makeFilms(const Args& args) {
     std::string ds, out, pc, only, language = "en";
     bool overwrite = false;
     int threads = 2;
@@ -71,6 +71,7 @@ static int run(const Args& args) {
     std::vector<FilmPlan> films = parseLines(builtInLines());
     films.erase(std::remove_if(films.begin(), films.end(), [&](const FilmPlan& f) { return !f.lines.count(language) || (!only.empty() && f.id != only); }), films.end());
     if (films.empty()) throw Error("No film matches.");
+    expectFiles(films.size());
 
     const Folders folders = checkFolders(ds, pc, out, overwrite);
     auto dsGame = openDsGame(folders);
@@ -90,6 +91,7 @@ static int run(const Args& args) {
             try {
                 const Bytes film = makeFilm(films[i], language, *dsGame, *pcGame, r);
                 saveFile(movies / name, film.data(), film.size());
+                filmMade(*dsGame, films[i].file, film);
                 made++;
             } catch (const std::exception& x) { error = x.what(); }
             std::lock_guard<std::mutex> l(lock);
@@ -104,4 +106,6 @@ static int run(const Args& args) {
     return made == films.size() ? 0 : 2;
 }
 
-int main(int argc, char** argv) { return runApp(argc, argv, run); }
+#ifndef __EMSCRIPTEN__
+int main(int argc, char** argv) { return runApp(argc, argv, makeFilms); }
+#endif

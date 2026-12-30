@@ -2,9 +2,6 @@
 #include <cctype>
 #include <cstdio>
 #include <thread>
-#ifdef __EMSCRIPTEN__
-#include <emscripten.h>
-#endif
 #ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -79,17 +76,17 @@ void makeFolder(const fs::path& p) {
     if (!fs::is_directory(p, e)) throw Error("The output folder can't be made.");
 }
 
+#ifndef __EMSCRIPTEN__        // web/web.cpp hands the files to the page instead
+void expectFiles(size_t) {}
+void filmMade(DsGame&, const std::string&, const Bytes&) {}
+
 void saveFile(const fs::path& p, const void* data, size_t size) {
-#ifdef __EMSCRIPTEN__
-    // the page takes each file as it is made, so nothing piles up in memory
-    EM_ASM({ Module.takeFile(UTF8ToString($0), HEAPU8.slice($1, $1 + $2)); }, p.generic_u8string().c_str(), data, size);
-    return;
-#endif
     std::ofstream f(p, std::ios::binary);
     f.write(static_cast<const char*>(data), std::streamsize(size));
     f.close();
     if (!f) throw Error("The file " + p.u8string() + " can't be written. Is the disk full?");
 }
+#endif
 
 // ---- games -----------------------------------------------------------------------------------
 
