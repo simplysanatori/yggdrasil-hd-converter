@@ -75,12 +75,10 @@ static int run(const Args& args) {
     std::mutex lock;
     auto parallel = [&](size_t n, auto&& job) {
         std::atomic<size_t> next{0};
-        std::vector<std::thread> t;
-        for (int k = 0; k < threads; k++) t.emplace_back([&] {
+        runOn(threads, [&] {
             for (size_t i; !stop && (i = next++) < n;) try { job(i); }
                 catch (const std::exception& x) { std::lock_guard<std::mutex> l(lock); fatal = x.what(); stop = true; }
         });
-        for (auto& x : t) x.join();
         if (stop) { std::printf("\n"); throw Error(fatal); }
     };
     parallel(files.size(), [&](size_t i) {

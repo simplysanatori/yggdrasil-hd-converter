@@ -1,6 +1,10 @@
 #include "app.h"
 #include <cctype>
 #include <cstdio>
+#include <thread>
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
 #ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -76,6 +80,11 @@ void makeFolder(const fs::path& p) {
 }
 
 void saveFile(const fs::path& p, const void* data, size_t size) {
+#ifdef __EMSCRIPTEN__
+    // the page takes each file as it is made, so nothing piles up in memory
+    EM_ASM({ Module.takeFile(UTF8ToString($0), HEAPU8.slice($1, $1 + $2)); }, p.generic_u8string().c_str(), data, size);
+    return;
+#endif
     std::ofstream f(p, std::ios::binary);
     f.write(static_cast<const char*>(data), std::streamsize(size));
     f.close();
@@ -100,6 +109,13 @@ std::unique_ptr<DsGame> openDsGame(const Folders& f) {
 
 std::unique_ptr<PcGame> openPcGame(const Folders& f, const std::unordered_set<std::string>& wanted) {
     return opened("The PC game", [&] { return std::make_unique<PcGame>(f.paks, wanted); });
+}
+
+void runOn(int threads, const std::function<void()>& work) {
+    if (threads < 2) { work(); return; }
+    std::vector<std::thread> pool;
+    for (int t = 0; t < threads; t++) pool.emplace_back(work);
+    for (auto& t : pool) t.join();
 }
 
 // ---- start -----------------------------------------------------------------------------------

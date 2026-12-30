@@ -2,6 +2,7 @@
 #pragma once
 #include "ds.h"
 #include "pc.h"
+#include <functional>
 #include <memory>
 
 using Args = std::vector<std::string>;
@@ -18,6 +19,9 @@ std::unique_ptr<PcGame> openPcGame(const Folders& f, const std::unordered_set<st
 
 void makeFolder(const std::filesystem::path& p);
 void saveFile(const std::filesystem::path& p, const void* data, size_t size);
+
+// Runs work on this many threads, in place for one.
+void runOn(int threads, const std::function<void()>& work);
 
 // Hands the options to run as UTF-8 and prints its errors.
 int runApp(int argc, char** argv, int (*run)(const Args&));

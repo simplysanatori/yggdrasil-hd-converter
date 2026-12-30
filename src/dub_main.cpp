@@ -98,9 +98,7 @@ static int run(const Args& args) {
             std::fflush(stdout);
         }
     };
-    std::vector<std::thread> pool;
-    for (int t = 0; t < threads; t++) pool.emplace_back(work);
-    for (auto& t : pool) t.join();
+    runOn(threads, work);
     if (!made) throw Error("No film could be made. Is this the Japanese 3DS game, and the PC game from Steam?");
     std::printf("%zu of %zu films made. They are in %s\n", made.load(), films.size(), folders.out.u8string().c_str());
     return made == films.size() ? 0 : 2;
