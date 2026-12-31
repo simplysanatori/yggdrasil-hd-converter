@@ -11,6 +11,17 @@ Windows x64 from Linux, with mingw-w64 installed:
     cmake -S . -B build-win -DCMAKE_TOOLCHAIN_FILE=cmake/mingw-w64.cmake -DCMAKE_BUILD_TYPE=Release
     cmake --build build-win -j4
 
+# The web page
+
+The page is the same C++ code built with [Emscripten](https://emscripten.org/docs/getting_started/downloads.html). I use version 7.0.5. With it installed and active:
+
+    emcmake cmake -S . -B build-web -DCMAKE_BUILD_TYPE=Release
+    cmake --build build-web -j4
+
+That makes `build-web/yggdrasil.html`. Everything is in that one file, so you can open it straight from the folder. It doesn't need a server.
+
+The page itself is in `web`: `page.html`, `page.js` and `worker.js`. `web.cpp` connects it to the C++ code, and `patch.cpp` makes the xdelta patch.
+
 # Running
 
     yggdrasil-hd-converter --3ds "<game>.3ds" --out "<empty folder>"

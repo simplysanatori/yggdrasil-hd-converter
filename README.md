@@ -9,7 +9,7 @@ The 3DS game and the PC game share a lot of their item drawings. The Converter f
 - 860 textures: 840 item pictures, plus 20 for the casino and menus
 - Uses the game's own drawings, no AI upscaling
 - Finds the Steam game on its own
-- Runs on Windows and Linux
+- Runs on Windows and Linux, and on Android through the web page
 
 ## How it works
 
