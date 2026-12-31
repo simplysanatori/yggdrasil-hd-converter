@@ -23,6 +23,10 @@ The program reads both of your games and writes PNG files that Azahar loads. You
 
 It goes well with the [World Tree English translation](https://github.com/World-Tree-Translation/DragonQuestXI3DSTranslation). Give the Converter the game file from before you patched it.
 
+## In your browser
+
+Download `yggdrasil.html` from the [releases page](https://github.com/simplysanatori/yggdrasil-hd-converter/releases) and open it in Chrome, on a PC or Android. Select your 3DS game and the PC game's folder, then press **Start**. It makes the HD textures and the voices, and nothing leaves your device.
+
 ## Install
 
 1. Download the zip for your system from the [releases page](https://github.com/simplysanatori/yggdrasil-hd-converter/releases) and unpack it.
