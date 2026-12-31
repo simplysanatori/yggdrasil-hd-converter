@@ -35,6 +35,8 @@ $('paks').onchange = e => takePaks(e.target.files);
 $('textures').onchange = refresh;
 for (const r of document.querySelectorAll('input[name=voices]')) r.onchange = refresh;
 if (!('webkitdirectory' in HTMLInputElement.prototype)) $('folderPick').hidden = true;
+// Without a type, Android's file button also offers to record something and asks for the microphone.
+if (/Android/.test(navigator.userAgent)) $('game').accept = $('paks').accept = 'application/octet-stream';
 
 // ---- making the files ------------------------------------------------------------------------
 
@@ -159,7 +161,8 @@ function offerVoices(made, language) {
   const name = `yggdrasil-dub-${language}`, films = made.files;
   offer('Save the voices as a mod', zip(films, `load/mods/${TITLE}/`), name + '.zip',
     'Unpack it in the Azahar folder. Works together with the English translation.');
-  offer('Save the voices as an xdelta patch', new Blob(made.patch.sort((a, b) => a.at - b.at).map(p => p.blob)), name + '.xdelta',
+  // Without a type, Chrome on Android adds .txt to the name.
+  offer('Save the voices as an xdelta patch', new Blob(made.patch.sort((a, b) => a.at - b.at).map(p => p.blob), {type: 'application/octet-stream'}), name + '.xdelta',
     'For the same <code>.3ds</code> file you picked here, in an app like UniPatcher.');
   const parts = [];
   let at = 0;
@@ -169,7 +172,7 @@ function offerVoices(made, language) {
   }
   parts.push(picked.game.slice(at));
   const dot = picked.game.name.lastIndexOf('.');
-  offer('Save the patched 3DS game', new Blob(parts), `${picked.game.name.slice(0, dot)} (${language === 'en' ? 'English' : 'Japanese'} voices)${picked.game.name.slice(dot)}`,
+  offer('Save the patched 3DS game', new Blob(parts, {type: 'application/octet-stream'}), `${picked.game.name.slice(0, dot)} (${language === 'en' ? 'English' : 'Japanese'} voices)${picked.game.name.slice(dot)}`,
     'Your game with the voices already in it, for emulators.');
   function place([path]) { return made.places[path.split('/').pop()]; }
 }
